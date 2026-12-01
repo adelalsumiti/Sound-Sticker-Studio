@@ -1,4 +1,4 @@
-# Sound Sticker Studio 0.2.0 — Offline sharing
-Select a video, trim a 0.5–5 second clip, preserve its existing audio (AAC), export MP4 with Android Media3 and share via Android ACTION_SEND. No account, bridge or computer is needed for the new mobile mode. This sends a normal video, NOT a WhatsApp sound sticker. WhatsApp does not document a direct third-party audio-sticker share interface.
-The experimental 0.1.0 bridge code remains in server/ and the previous release/source history. It is not used by the new APK.
-CI releases are test signed with ephemeral keys; upgrading may require uninstalling the previous APK.
+# Sound Sticker Studio 0.3.0
+Offline MP4 mode plus opt-in diagnostic keyboard Sound Sticker Lab. Select a WebP and optional matching Ogg. Reports WhatsApp EditorInfo MIME types and commitContent return values. audioUri is an experimental, undocumented extra; true is not proof of sound delivery. No account linking, network service, typed-text reading or automatic sends. Tests are enabled only in WhatsApp and WhatsApp Business and require a user button press. Report contains only sample properties, MIME types and test outcomes. Disable the keyboard after testing. Previous APK may need removal due to ephemeral signing.
+https://developer.android.com/reference/android/view/inputmethod/InputConnection
+https://github.com/WhatsApp/stickers/issues/1167

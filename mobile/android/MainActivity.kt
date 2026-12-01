@@ -29,7 +29,9 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sound_sticker_studio/local_share")
             .setMethodCallHandler { call, result ->
-                if (call.method != "shareClip") {
+                if (StickerProbe.handle(this, call, result)) {
+                    // Local diagnostic methods.
+                } else if (call.method != "shareClip") {
                     result.notImplemented()
                 } else if (pending != null) {
                     result.error("BUSY", "توجد عملية تجهيز قيد التنفيذ.", null)
