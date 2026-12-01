@@ -1,0 +1,5 @@
+android_app/
+dist/
+server/node_modules/
+server/auth/
+*.apk
