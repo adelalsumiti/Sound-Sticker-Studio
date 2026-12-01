@@ -24,6 +24,15 @@ jobs:
           cp mobile/pubspec.yaml android_app/pubspec.yaml
           cp mobile/lib/main.dart android_app/lib/main.dart
           rm -f android_app/test/widget_test.dart
+          cp mobile/android/MainActivity.kt android_app/android/app/src/main/kotlin/com/soundstickerstudio/sound_sticker_studio/MainActivity.kt
+          mkdir -p android_app/android/app/src/main/res/xml
+          cp mobile/android/clip_paths.xml android_app/android/app/src/main/res/xml/clip_paths.xml
+          cat >> android_app/android/app/build.gradle.kts <<'GRADLE'
+
+          dependencies {
+              implementation("androidx.media3:media3-transformer:1.11.1")
+          }
+          GRADLE
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
           p='android_app/android/app/src/main/AndroidManifest.xml'
@@ -31,10 +40,11 @@ jobs:
           ET.register_namespace('android', ns)
           tree=ET.parse(p)
           root=tree.getroot()
-          root.insert(0,ET.Element('uses-permission',{f'{{{ns}}}name':'android.permission.INTERNET'}))
           app=root.find('application')
           app.set(f'{{{ns}}}label','Sound Sticker Studio')
-          app.set(f'{{{ns}}}usesCleartextTraffic','true')
+          app.set(f'{{{ns}}}usesCleartextTraffic','false')
+          provider=ET.SubElement(app,'provider',{f'{{{ns}}}name':'androidx.core.content.FileProvider',f'{{{ns}}}authorities':'${applicationId}.clipprovider',f'{{{ns}}}exported':'false',f'{{{ns}}}grantUriPermissions':'true'})
+          ET.SubElement(provider,'meta-data',{f'{{{ns}}}name':'android.support.FILE_PROVIDER_PATHS',f'{{{ns}}}resource':'@xml/clip_paths'})
           app.set(f'{{{ns}}}allowBackup','false')
           tree.write(p,encoding='utf-8',xml_declaration=True)
           PY
@@ -58,4 +68,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v0.1.0-build-${GITHUB_RUN_NUMBER}" dist/* --target "$GITHUB_SHA" --title "Sound Sticker Studio 0.1.0 (experimental)" --notes "Experimental APK; requires companion local bridge. WhatsApp delivery unverified. CI test signing key."
+          gh release create "v0.2.0-build-${GITHUB_RUN_NUMBER}" dist/* --target "$GITHUB_SHA" --title "Sound Sticker Studio 0.2.0 (offline sharing)" --notes "Offline MP4 sharing with original audio. Sends video, not native sound sticker. CI test signing key; previous installation may need removal."

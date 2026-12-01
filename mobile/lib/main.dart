@@ -1,11 +1,9 @@
-import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:video_player/video_player.dart';
-import 'package:http/http.dart' as http;
+import 'package:flutter/services.dart';
 
 void main() => runApp(const StudioApp());
 class StudioApp extends StatelessWidget {
@@ -25,41 +23,16 @@ class StudioPage extends StatefulWidget {
   State<StudioPage> createState()=>_StudioPageState();
 }
 class _StudioPageState extends State<StudioPage>{
-  final _host=TextEditingController(text:'http://127.0.0.1:8787');
-  final _token=TextEditingController();
+  static const _channel = MethodChannel('sound_sticker_studio/local_share');
   VideoPlayerController? _video;
   File? _file;
   double _length=0,_start=0,_duration=5;
-  bool _busy=false,_connected=false,_hideToken=true;
-  String _status='اربط الخدمة المحلية ثم اختر فيديو.';
+  bool _busy=false;
+  String _status='اختر فيديو وحدد المقطع للمشاركة.';
   static const _maxBytes=40*1024*1024;
   @override
-  void dispose(){_host.dispose();_token.dispose();_video?.dispose();super.dispose();}
+  void dispose(){_video?.dispose();super.dispose();}
   void message(String s){if(mounted)setState(()=>_status=s);}
-  Uri endpoint(String path,[Map<String,String>? query]){
-    final base=Uri.tryParse(_host.text.trim());
-    if(base==null||!['http','https'].contains(base.scheme)||base.host.isEmpty||base.userInfo.isNotEmpty||(base.path.isNotEmpty&&base.path!='/')||base.hasQuery||base.hasFragment){
-      throw const FormatException('أدخل عنوان الخدمة فقط، مثل http://127.0.0.1:8787');
-    }
-    if(_token.text.trim().isEmpty)throw const FormatException('أدخل رمز الاتصال من الخدمة المحلية.');
-    return base.replace(path:path,queryParameters:query);
-  }
-  Map<String,String> get headers=>{'Authorization':'Bearer ${_token.text.trim()}'};
-  Map<String,dynamic> result(http.Response r){
-    final data=jsonDecode(utf8.decode(r.bodyBytes));
-    if(data is! Map<String,dynamic>)throw const FormatException('استجابة غير صالحة.');
-    if(r.statusCode!=200)throw Exception(data['error']??'HTTP ${r.statusCode}');
-    return data;
-  }
-  Future<void> check()async{
-    setState(()=>_busy=true);
-    try{
-      final r=await http.get(endpoint('/status'),headers:headers).timeout(const Duration(seconds:8));
-      final d=result(r);
-      if(mounted)setState((){_connected=d['connected']==true;_status=_connected?'واتساب مرتبط بالخدمة.':'الخدمة متاحة؛ اربط واتساب أولاً.';});
-    }catch(e){if(mounted)setState((){_connected=false;_status='تعذر الاتصال: $e';});}
-    finally{if(mounted)setState(()=>_busy=false);}
-  }
   Future<void> pick()async{
     setState(()=>_busy=true);
     VideoPlayerController? candidate;
@@ -81,26 +54,25 @@ class _StudioPageState extends State<StudioPage>{
     }catch(e){message('تعذر فتح الفيديو: $e');}
     finally{await candidate?.dispose();if(mounted)setState(()=>_busy=false);}
   }
-  Future<void> send()async{
-    final file=_file;
-    if(file==null)return;
-    final proceed=await showDialog<bool>(context:context,builder:(ctx)=>Directionality(textDirection:TextDirection.rtl,child:AlertDialog(
-      title:const Text('إرسال ملصق صوتي تجريبي'),
-      content:const Text('سيُنقل الفيديو إلى خدمتك المحلية ويُرسل إلى محادثة نفسك عبر بروتوكول غير رسمي. لا يُضمن تشغيل الصوت أو عدم تقييد الحساب. هل تريد المتابعة؟'),
-      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('إرسال'))])));
-    if(proceed!=true||!mounted)return;
-    setState((){_busy=true;_status='جارٍ معالجة الفيديو...';});
-    final client=http.Client();
-    try{
+  Future<void> send() async {
+    final file = _file;
+    if (file == null || _busy) return;
+    setState(() { _busy = true; _status = 'جارٍ تجهيز الفيديو والصوت على هاتفك...'; });
+    try {
       await _video?.pause();
-      final uri=endpoint('/send',{'start':_start.toStringAsFixed(3),'duration':_duration.toStringAsFixed(3)});
-      if(await file.length()>_maxBytes)throw Exception('الملف أكبر من الحد المسموح.');
-      final request=http.Request('POST',uri)..headers.addAll({...headers,'Content-Type':'application/octet-stream'})..bodyBytes=await file.readAsBytes();
-      final streamed=await client.send(request).timeout(const Duration(minutes:10));
-      final response=await http.Response.fromStream(streamed).timeout(const Duration(seconds:20));
-      message(result(response)['detail']?.toString()??'تحقق من محادثة نفسك في واتساب.');
-    }catch(e){message('لم يتم تأكيد الإرسال: $e. افحص محادثة نفسك قبل إعادة المحاولة.');}
-    finally{client.close();if(mounted)setState(()=>_busy=false);}
+      await _channel.invokeMethod<void>('shareClip', {
+        'path': file.path,
+        'startMs': (_start * 1000).round(),
+        'endMs': ((_start + _duration) * 1000).round(),
+      });
+      message('تم فتح نافذة المشاركة. اختر التطبيق والمحادثة. المقطع فيديو MP4 وليس ملصق واتساب.');
+    } on PlatformException catch (e) {
+      message('تعذر تجهيز المقطع: ${e.message ?? e.code}');
+    } catch (e) {
+      message('تعذر فتح المشاركة: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
   String sec(double n)=>'${n.toStringAsFixed(1)} ث';
   @override
@@ -110,30 +82,25 @@ class _StudioPageState extends State<StudioPage>{
     final maxDuration=math.min(5.0,math.max(0.5,_length-_start));
     return Scaffold(appBar:AppBar(title:const Text('Sound Sticker Studio'),centerTitle:true),
       body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:680),child:ListView(padding:const EdgeInsets.all(16),children:[
-        Text('ملصقات تتحرك وتتحدث',style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.bold)),
-        const SizedBox(height:6),const Text('نسخة تجريبية · الصوت الأصلي · تتطلب خدمة الربط المحلية'),
+        Text('مشاركة مقاطع قصيرة بالصوت',style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.bold)),
+        const SizedBox(height:6),const Text('معالجة محلية · لا حساب أو خادم · MP4'),
         const SizedBox(height:16),
-        Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          Row(children:[Icon(_connected?Icons.link:Icons.link_off,color:_connected?Colors.greenAccent:null),const SizedBox(width:8),const Expanded(child:Text('اتصال الخدمة المحلية'))]),
-          const SizedBox(height:12),TextField(controller:_host,enabled:!_busy,textDirection:TextDirection.ltr,keyboardType:TextInputType.url,decoration:const InputDecoration(labelText:'عنوان الخدمة'),onChanged:(_)=>setState(()=>_connected=false)),
-          const SizedBox(height:12),TextField(controller:_token,enabled:!_busy,obscureText:_hideToken,textDirection:TextDirection.ltr,enableSuggestions:false,autocorrect:false,decoration:InputDecoration(labelText:'رمز الاتصال',suffixIcon:IconButton(onPressed:()=>setState(()=>_hideToken=!_hideToken),icon:Icon(_hideToken?Icons.visibility:Icons.visibility_off))),onChanged:(_)=>setState(()=>_connected=false)),
-          const SizedBox(height:10),OutlinedButton.icon(onPressed:_busy?null:check,icon:const Icon(Icons.sync),label:const Text('اختبار الاتصال')),
-        ]))),
+        const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('تتم المشاركة كفيديو قصير بالصوت الأصلي، وليس كملصق واتساب صوتي. لا يدعم واتساب استيراد الملصق الصوتي عبر المشاركة العادية حالياً.'))),
         Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           if(v==null)const Padding(padding:EdgeInsets.symmetric(vertical:24),child:Column(children:[Icon(Icons.video_library_outlined,size:56),SizedBox(height:12),Text('اختر مقطع فيديو يحتوي على صوت')])),
           if(v!=null)...[
             Center(child:ConstrainedBox(constraints:const BoxConstraints(maxHeight:260,maxWidth:400),child:AspectRatio(aspectRatio:v.value.aspectRatio,child:VideoPlayer(v)))),
             ValueListenableBuilder<VideoPlayerValue>(valueListenable:v,builder:(context,value,_)=>Row(mainAxisAlignment:MainAxisAlignment.center,children:[IconButton(onPressed:_busy?null:()async{if(value.isPlaying){await v.pause();}else{await v.seekTo(Duration(milliseconds:(_start*1000).round()));await v.play();}},icon:Icon(value.isPlaying?Icons.pause_circle:Icons.play_circle),iconSize:40),Text('${sec(value.position.inMilliseconds/1000)} / ${sec(_length)}')])),
             Text('بداية المقطع: ${sec(_start)}'),Slider(value:_start,min:0,max:maxStart>0?maxStart:1,onChanged:!_busy&&maxStart>0?(value){setState((){_start=value;_duration=math.min(_duration,math.min(5.0,_length-value));});}:null,onChangeEnd:(value){v.pause();v.seekTo(Duration(milliseconds:(value*1000).round()));}),
-            Text('مدة الملصق: ${sec(_duration)}'),Slider(value:_duration,min:0.5,max:maxDuration>0.5?maxDuration:1,onChanged:!_busy&&maxDuration>0.5?(value)=>setState(()=>_duration=value):null),
-            const Row(children:[Icon(Icons.volume_up,color:Colors.greenAccent),SizedBox(width:8),Expanded(child:Text('الاحتفاظ بالصوت الأصلي مفعّل دائماً'))]),
+            Text('مدة المقطع: ${sec(_duration)}'),Slider(value:_duration,min:0.5,max:maxDuration>0.5?maxDuration:1,onChanged:!_busy&&maxDuration>0.5?(value)=>setState(()=>_duration=value):null),
+            const Row(children:[Icon(Icons.volume_up,color:Colors.greenAccent),SizedBox(width:8),Expanded(child:Text('الاحتفاظ بالصوت الأصلي إذا كان الفيديو يحتوي عليه'))]),
           ],
           const SizedBox(height:12),OutlinedButton.icon(onPressed:_busy?null:pick,icon:const Icon(Icons.video_file),label:Text(v==null?'اختيار فيديو':'تغيير الفيديو')),
         ]))),
-        const SizedBox(height:12),FilledButton.icon(onPressed:!_busy&&_connected&&_file!=null?send:null,icon:const Icon(Icons.send),label:const Padding(padding:EdgeInsets.symmetric(vertical:14),child:Text('إنشاء وإرسال ملصق صوتي'))),
+        const SizedBox(height:12),FilledButton.icon(onPressed:!_busy&&_file!=null?send:null,icon:const Icon(Icons.share),label:const Padding(padding:EdgeInsets.symmetric(vertical:14),child:Text('مشاركة المقطع بالصوت'))),
         if(_busy)const Padding(padding:EdgeInsets.symmetric(vertical:12),child:LinearProgressIndicator()),
         Padding(padding:const EdgeInsets.all(12),child:SelectableText(_status)),
-        const Text('بعد الإرسال افتح واتساب ← محادثة نفسك. تحقق من الصوت قبل إعادة التوجيه. هذه النسخة تحتاج خدمة الربط المحلية.',style:TextStyle(color:Colors.white60)),
+        const Text('اختر واتساب أو تيليجرام أو أي تطبيق يدعم استقبال الفيديو من نافذة المشاركة. لا حاجة إلى الاقتران.',style:TextStyle(color:Colors.white60)),
       ])))));
   }
 }

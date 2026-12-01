@@ -1,7 +1,7 @@
 name: sound_sticker_studio
-description: Experimental WhatsApp sound sticker creator with a local bridge.
+description: Offline short video sharing with original audio.
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.2.0+2
 environment:
   sdk: '>=3.5.0 <4.0.0'
 dependencies:
@@ -9,6 +9,5 @@ dependencies:
     sdk: flutter
   file_picker: 10.3.10
   video_player: ^2.9.5
-  http: ^1.3.0
 flutter:
   uses-material-design: true
